@@ -160,6 +160,25 @@ const validator = createValidator({
 });
 ```
 
+## 기본 메시지 바꾸기
+
+`createValidator(rules, { messages })`에 규칙 `code`별 문구를 넘기면, 메시지를 직접 지정하지 않은 규칙의 기본 문구를 바꿉니다.
+
+```js
+const validator = createValidator({
+  email: [required(), email()],
+  name: [required('이름을 입력해주세요.')],
+}, {
+  messages: { required: 'Required.', email: 'Invalid email.' },
+});
+// email 오류는 'Required.' / 'Invalid email.', name 오류는 '이름을 입력해주세요.'
+```
+
+- 규칙에 직접 넘긴 메시지(`required('...')`, `number({}, '...')` 등)가 항상 우선합니다.
+- `custom` 규칙의 메시지는 바꾸지 않습니다.
+- `object()`/`each(검증기)`의 내부 검증기는 자신의 `messages`를 따르며, 바깥 검증기의 `messages`가 다시 적용되지 않습니다.
+- 값은 고정 문자열입니다. `minLength(3)`의 `3`처럼 규칙 인자가 들어가는 문구는 그 인자를 반영하지 않으므로, 인자가 필요한 문구는 규칙에 직접 지정하세요.
+
 ## 필드 단위 검증
 
 `validate(data, { fields })`와 `validateField(data, field)`는 지정한 필드만 검사합니다. 입력 중이거나 blur 시점에 해당 필드의 오류만 갱신할 때 사용합니다. 다른 필드의 값은 `matchesField`, `requiredIf`, `when` 조건에 그대로 전달됩니다. 규칙이 없는 필드는 유효로 처리합니다.

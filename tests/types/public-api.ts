@@ -45,3 +45,7 @@ object([required()])
 custom(() => true)
 // @ts-expect-error validate() checks known property types
 address.validate({ zip: 1 })
+
+createValidator<User>({ name: [required()] }, { messages: { required: 'R' } })
+// @ts-expect-error messages values must be strings
+createValidator<User>({ name: [required()] }, { messages: { required: 1 } })

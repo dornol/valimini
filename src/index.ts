@@ -1,4 +1,5 @@
 const inspectIssues = Symbol('inspectIssues')
+const defaultMessage = Symbol('defaultMessage')
 
 export type ValidationPath = readonly (string | number)[]
 
@@ -6,6 +7,8 @@ interface RuleIssue {
   code: string
   message: string
   path: ValidationPath
+  /** True when `message` is a library default that a validator's `messages` option may replace. */
+  replaceable?: boolean
 }
 
 export type ValidationData = Record<string, unknown>
@@ -14,6 +17,7 @@ export interface Rule<Data extends object = ValidationData> {
   readonly code: string
   readonly message: string
   readonly required?: boolean
+  readonly [defaultMessage]?: true
   readonly test: (value: unknown, data: Readonly<Partial<Data>>) => boolean
   readonly [inspectIssues]?: (value: unknown, data: Readonly<Partial<Data>>) => readonly RuleIssue[]
 }
@@ -43,14 +47,14 @@ function isEmpty(value: unknown): boolean {
     (Array.isArray(value) && value.length === 0)
 }
 
-export function required(message = '필수 입력 항목입니다.'): Rule {
+function requiredRule(message = '필수 입력 항목입니다.'): Rule {
   return { code: 'required', message, required: true, test: value => !isEmpty(value) }
 }
 
 const emailLocalPart = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/i
 const emailDomain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
 
-export function email(message = '이메일 형식이 올바르지 않습니다.'): Rule {
+function emailRule(message = '이메일 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'email', message,
     test: value => {
@@ -76,49 +80,49 @@ function isKoreanPhone(value: string): boolean {
   return isKoreanTelephone(value) || koreanMobileNumber.test(value)
 }
 
-export function koreanTelephone(message = '한국 일반전화 번호 형식이 올바르지 않습니다.'): Rule {
+function koreanTelephoneRule(message = '한국 일반전화 번호 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'koreanTelephone', message,
     test: value => typeof value === 'string' && isKoreanTelephone(value),
   }
 }
 
-export function koreanMobile(message = '한국 휴대전화 번호 형식이 올바르지 않습니다.'): Rule {
+function koreanMobileRule(message = '한국 휴대전화 번호 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'koreanMobile', message,
     test: value => typeof value === 'string' && koreanMobileNumber.test(value),
   }
 }
 
-export function koreanPhone(message = '한국 전화번호 형식이 올바르지 않습니다.'): Rule {
+function koreanPhoneRule(message = '한국 전화번호 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'koreanPhone', message,
     test: value => typeof value === 'string' && isKoreanPhone(value),
   }
 }
 
-export function koreanRepresentativeNumber(message = '전국대표번호 형식이 올바르지 않습니다.'): Rule {
+function koreanRepresentativeNumberRule(message = '전국대표번호 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'koreanRepresentativeNumber', message,
     test: value => typeof value === 'string' && koreanRepresentative.test(value),
   }
 }
 
-export function koreanTollFreeNumber(message = '수신자부담 번호 형식이 올바르지 않습니다.'): Rule {
+function koreanTollFreeNumberRule(message = '수신자부담 번호 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'koreanTollFreeNumber', message,
     test: value => typeof value === 'string' && /^080([- ]?)[0-9]{3,4}\1[0-9]{4}$/.test(value),
   }
 }
 
-export function koreanContactNumber(message = '한국 연락처 번호 형식이 올바르지 않습니다.'): Rule {
+function koreanContactNumberRule(message = '한국 연락처 번호 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'koreanContactNumber', message,
     test: value => typeof value === 'string' && (isKoreanPhone(value) || koreanRepresentative.test(value)),
   }
 }
 
-export function koreanFax(message = '한국 팩스 번호 형식이 올바르지 않습니다.'): Rule {
+function koreanFaxRule(message = '한국 팩스 번호 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'koreanFax', message,
     test: value => typeof value === 'string' &&
@@ -126,7 +130,7 @@ export function koreanFax(message = '한국 팩스 번호 형식이 올바르지
   }
 }
 
-export function koreanPostalCode(message = '한국 우편번호는 숫자 5자리여야 합니다.'): Rule {
+function koreanPostalCodeRule(message = '한국 우편번호는 숫자 5자리여야 합니다.'): Rule {
   return {
     code: 'koreanPostalCode', message,
     test: value => typeof value === 'string' && /^[0-9]{5}$/.test(value),
@@ -135,7 +139,7 @@ export function koreanPostalCode(message = '한국 우편번호는 숫자 5자�
 
 const businessRegistrationWeights = [1, 3, 7, 1, 3, 7, 1, 3]
 
-export function koreanBusinessRegistrationNumber(message = '사업자등록번호 형식이 올바르지 않습니다.'): Rule {
+function koreanBusinessRegistrationNumberRule(message = '사업자등록번호 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'koreanBusinessRegistrationNumber', message,
     test: value => {
@@ -154,7 +158,7 @@ export interface KoreanCorporateRegistrationOptions {
   readonly legacyChecksum?: boolean
 }
 
-export function koreanCorporateRegistrationNumber(
+function koreanCorporateRegistrationNumberRule(
   options: KoreanCorporateRegistrationOptions | string = {},
   message = '법인등록번호 형식이 올바르지 않습니다.',
 ): Rule {
@@ -187,15 +191,15 @@ function lengthRule(code: string, limit: number, message: string, compare: (size
   }
 }
 
-export function minLength(limit: number, message = `${limit}자 이상 입력해주세요.`): Rule {
+function minLengthRule(limit: number, message = `${limit}자 이상 입력해주세요.`): Rule {
   return lengthRule('minLength', limit, message, size => size >= limit)
 }
 
-export function maxLength(limit: number, message = `${limit}자 이하로 입력해주세요.`): Rule {
+function maxLengthRule(limit: number, message = `${limit}자 이하로 입력해주세요.`): Rule {
   return lengthRule('maxLength', limit, message, size => size <= limit)
 }
 
-export function pattern(expression: RegExp, message = '입력 형식이 올바르지 않습니다.'): Rule {
+function patternRule(expression: RegExp, message = '입력 형식이 올바르지 않습니다.'): Rule {
   // Keep lastIndex and subsequent mutations of the caller's RegExp isolated.
   const regex = new RegExp(expression.source, expression.flags)
   return {
@@ -256,11 +260,11 @@ function numericRule(
   }
 }
 
-export function number(options: NumericArgument = {}, message?: string): Rule {
+function numberRule(options: NumericArgument = {}, message?: string): Rule {
   return numericRule('number', options, '숫자를 입력해주세요.', () => true, message)
 }
 
-export function integer(options: IntegerOptions | string = {}, message?: string): Rule {
+function integerRule(options: IntegerOptions | string = {}, message?: string): Rule {
   const isInteger = typeof options !== 'string' && options.safe ? Number.isSafeInteger : Number.isInteger
   return numericRule('integer', options, '정수를 입력해주세요.', (value, decimalText) =>
     isInteger(value) && (decimalText === undefined || !/\.[0-9]*[1-9]/.test(decimalText)), message)
@@ -302,15 +306,15 @@ function rangeRule(
   }, message)
 }
 
-export function min(limit: number, options: RangeOptions | string = {}, message?: string): Rule {
+function minRule(limit: number, options: RangeOptions | string = {}, message?: string): Rule {
   return rangeRule('min', limit, options, `${limit} 이상 입력해주세요.`, comparison => comparison >= 0, message)
 }
 
-export function max(limit: number, options: RangeOptions | string = {}, message?: string): Rule {
+function maxRule(limit: number, options: RangeOptions | string = {}, message?: string): Rule {
   return rangeRule('max', limit, options, `${limit} 이하로 입력해주세요.`, comparison => comparison <= 0, message)
 }
 
-export function url(message = 'URL 형식이 올바르지 않습니다.'): Rule {
+function urlRule(message = 'URL 형식이 올바르지 않습니다.'): Rule {
   return {
     code: 'url', message,
     test: value => {
@@ -326,12 +330,12 @@ export function url(message = 'URL 형식이 올바르지 않습니다.'): Rule 
   }
 }
 
-export function oneOf(values: readonly unknown[], message = '허용된 값 중에서 선택해주세요.'): Rule {
+function oneOfRule(values: readonly unknown[], message = '허용된 값 중에서 선택해주세요.'): Rule {
   const allowed = new Set(values)
   return { code: 'oneOf', message, test: value => allowed.has(value) }
 }
 
-export function matchesField<Data extends object = ValidationData>(
+function matchesFieldRule<Data extends object = ValidationData>(
   field: keyof Data & string,
   message = '입력값이 일치하지 않습니다.',
 ): Rule<Data> {
@@ -341,16 +345,16 @@ export function matchesField<Data extends object = ValidationData>(
   }
 }
 
-export function accepted(message = '동의가 필요합니다.'): Rule {
+function acceptedRule(message = '동의가 필요합니다.'): Rule {
   return { code: 'accepted', message, required: true, test: value => value === true }
 }
 
-export function notOneOf(values: readonly unknown[], message = '사용할 수 없는 값입니다.'): Rule {
+function notOneOfRule(values: readonly unknown[], message = '사용할 수 없는 값입니다.'): Rule {
   const denied = new Set(values)
   return { code: 'notOneOf', message, test: value => !denied.has(value) }
 }
 
-export function notMatchesField<Data extends object = ValidationData>(
+function notMatchesFieldRule<Data extends object = ValidationData>(
   field: keyof Data & string,
   message = '다른 값을 입력해주세요.',
 ): Rule<Data> {
@@ -360,7 +364,7 @@ export function notMatchesField<Data extends object = ValidationData>(
   }
 }
 
-export function requiredIf<Data extends object = ValidationData>(
+function requiredIfRule<Data extends object = ValidationData>(
   predicate: (data: Readonly<Partial<Data>>) => boolean,
   message = '필수 입력 항목입니다.',
 ): Rule<Data> {
@@ -383,16 +387,16 @@ function isDate(value: unknown): value is string {
   return day <= days[month - 1]
 }
 
-export function date(message = '유효한 날짜를 YYYY-MM-DD 형식으로 입력해주세요.'): Rule {
+function dateRule(message = '유효한 날짜를 YYYY-MM-DD 형식으로 입력해주세요.'): Rule {
   return { code: 'date', message, test: isDate }
 }
 
-export function before(limit: string, message = `${limit} 이전 날짜를 입력해주세요.`): Rule {
+function beforeRule(limit: string, message = `${limit} 이전 날짜를 입력해주세요.`): Rule {
   if (!isDate(limit)) throw new RangeError('기준 날짜는 유효한 YYYY-MM-DD 문자열이어야 합니다.')
   return { code: 'before', message, test: value => isDate(value) && value < limit }
 }
 
-export function after(limit: string, message = `${limit} 이후 날짜를 입력해주세요.`): Rule {
+function afterRule(limit: string, message = `${limit} 이후 날짜를 입력해주세요.`): Rule {
   if (!isDate(limit)) throw new RangeError('기준 날짜는 유효한 YYYY-MM-DD 문자열이어야 합니다.')
   return { code: 'after', message, test: value => isDate(value) && value > limit }
 }
@@ -416,7 +420,7 @@ function isTime(value: unknown, seconds: boolean): value is string {
     : /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/).test(value)
 }
 
-export function time(options: TimeArgument = {}, message?: string): Rule {
+function timeRule(options: TimeArgument = {}, message?: string): Rule {
   const settings = timeParts(options, message, '유효한 시간을 입력해주세요.')
   return { code: 'time', message: settings.message, test: value => isTime(value, settings.seconds) }
 }
@@ -433,11 +437,11 @@ function timeRangeRule(
   }
 }
 
-export function beforeTime(limit: string, options: TimeArgument = {}, message?: string): Rule {
+function beforeTimeRule(limit: string, options: TimeArgument = {}, message?: string): Rule {
   return timeRangeRule('beforeTime', limit, options, message, `${limit} 이전 시간을 입력해주세요.`, value => value < limit)
 }
 
-export function afterTime(limit: string, options: TimeArgument = {}, message?: string): Rule {
+function afterTimeRule(limit: string, options: TimeArgument = {}, message?: string): Rule {
   return timeRangeRule('afterTime', limit, options, message, `${limit} 이후 시간을 입력해주세요.`, value => value > limit)
 }
 
@@ -450,15 +454,15 @@ function itemsRule(code: string, limit: number, message: string, compare: (size:
   }
 }
 
-export function minItems(limit: number, message = `${limit}개 이상 선택해주세요.`): Rule {
+function minItemsRule(limit: number, message = `${limit}개 이상 선택해주세요.`): Rule {
   return itemsRule('minItems', limit, message, size => size >= limit)
 }
 
-export function maxItems(limit: number, message = `${limit}개 이하로 선택해주세요.`): Rule {
+function maxItemsRule(limit: number, message = `${limit}개 이하로 선택해주세요.`): Rule {
   return itemsRule('maxItems', limit, message, size => size <= limit)
 }
 
-export function uniqueItems(message = '중복된 항목이 있습니다.'): Rule {
+function uniqueItemsRule(message = '중복된 항목이 있습니다.'): Rule {
   return {
     code: 'uniqueItems', message,
     test: value => Array.isArray(value) && new Set(value).size === value.length,
@@ -507,7 +511,9 @@ function runRules<Data extends object>(
     if (typeof passed !== 'boolean') {
       throw new TypeError('검증 규칙은 boolean을 반환해야 합니다. 비동기 규칙은 지원하지 않습니다.')
     }
-    if (!passed) return [{ code: rule.code, message: rule.message, path: [] }]
+    if (!passed) {
+      return [{ code: rule.code, message: rule.message, path: [], replaceable: rule[defaultMessage] === true }]
+    }
   }
   return []
 }
@@ -533,7 +539,7 @@ export function when<Data extends object = ValidationData>(
   }
 }
 
-export function anyOf<Data extends object = ValidationData>(
+function anyOfRule<Data extends object = ValidationData>(
   rules: readonly Rule<Data>[],
   message = '허용된 형식 중 하나에 맞게 입력해주세요.',
 ): Rule<Data> {
@@ -546,10 +552,13 @@ export function anyOf<Data extends object = ValidationData>(
   }
 }
 
-function inspectObject<Data extends object>(validator: Validator<Data>, value: unknown, message: string): RuleIssue[] {
+function inspectObject<Data extends object>(
+  validator: Validator<Data>, value: unknown, message: string, replaceable: boolean,
+): RuleIssue[] {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return [{ code: 'object', message, path: [] }]
+    return [{ code: 'object', message, path: [], replaceable }]
   }
+  // Inner errors already went through the inner validator's own messages.
   const result = validator.validate(value as Partial<Data>)
   return Object.values(result.errors).flatMap(errors =>
     errors.map(({ code, message, path }) => ({ code, message, path })))
@@ -557,9 +566,10 @@ function inspectObject<Data extends object>(validator: Validator<Data>, value: u
 
 export function object<Data extends object = ValidationData>(
   validator: Validator<Data>,
-  message = '객체를 입력해주세요.',
+  customMessage?: string,
 ): Rule {
-  const inspect = (value: unknown) => inspectObject(validator, value, message)
+  const message = customMessage ?? '객체를 입력해주세요.'
+  const inspect = (value: unknown) => inspectObject(validator, value, message, customMessage === undefined)
   return {
     code: 'object', message,
     test: value => inspect(value).length === 0,
@@ -569,12 +579,13 @@ export function object<Data extends object = ValidationData>(
 
 export function each<Data extends object = ValidationData>(
   item: readonly Rule[] | Validator<Data>,
-  message = '배열을 입력해주세요.',
+  customMessage?: string,
 ): Rule {
+  const message = customMessage ?? '배열을 입력해주세요.'
   const rules = Array.isArray(item) ? (item as readonly Rule[]).map(rule => ({ ...rule })) : null
   const validator = rules ? null : item as Validator<Data>
   const inspect = (value: unknown, data: Readonly<Partial<ValidationData>>): RuleIssue[] => {
-    if (!Array.isArray(value)) return [{ code: 'each', message, path: [] }]
+    if (!Array.isArray(value)) return [{ code: 'each', message, path: [], replaceable: customMessage === undefined }]
     const issues: RuleIssue[] = []
     // Use an index loop so holes also receive required validation.
     for (let index = 0; index < value.length; index++) {
@@ -584,7 +595,7 @@ export function each<Data extends object = ValidationData>(
           issues.push({ ...issue, path: [index, ...issue.path] })
         }
       } else {
-        for (const issue of inspectObject(validator!, entry, '객체를 입력해주세요.')) {
+        for (const issue of inspectObject(validator!, entry, '객체를 입력해주세요.', true)) {
           issues.push({ ...issue, path: [index, ...issue.path] })
         }
       }
@@ -598,7 +609,25 @@ export function each<Data extends object = ValidationData>(
   }
 }
 
-export function createValidator<Data extends object = ValidationData>(rules: Rules<Data>): Validator<Data> {
+/** Replacement texts keyed by rule code, e.g. `{ required: 'Required.' }`. */
+export type RuleMessages = Readonly<Record<string, string>>
+
+export interface ValidatorOptions {
+  /**
+   * Replaces the default message of rules that were created without an explicit message.
+   * A message passed to a rule always wins. Messages of `custom` rules are never replaced.
+   */
+  messages?: RuleMessages
+}
+
+export function createValidator<Data extends object = ValidationData>(
+  rules: Rules<Data>, options: ValidatorOptions = {},
+): Validator<Data> {
+  const messages = new Map<string, string>()
+  for (const [code, text] of Object.entries(options.messages ?? {})) {
+    if (typeof text !== 'string') throw new TypeError('messages의 값은 문자열이어야 합니다.')
+    messages.set(code, text)
+  }
   const fields = Object.entries(rules)
     .filter(([, entries]) => entries !== undefined)
     .map(([field, entries]) => [
@@ -620,7 +649,8 @@ export function createValidator<Data extends object = ValidationData>(rules: Rul
       if (!issues.length) continue
       const fieldErrors = issues.map(issue => {
         const path = [field, ...issue.path]
-        return { code: issue.code, message: issue.message, path, name: pathToName(path) }
+        const message = issue.replaceable ? messages.get(issue.code) ?? issue.message : issue.message
+        return { code: issue.code, message, path, name: pathToName(path) }
       })
       Object.defineProperty(errors, field, {
         value: fieldErrors, enumerable: true, configurable: true, writable: true,
@@ -638,3 +668,53 @@ export function createValidator<Data extends object = ValidationData>(rules: Rul
     validateField: (data, field) => validate(data, { fields: [field] }),
   }
 }
+
+/**
+ * Mark rules created without an explicit message so that a validator's `messages`
+ * option can replace their default text. `messageStart` is the index of the first
+ * argument that may be the message (or an options-or-message union).
+ */
+function track<F extends (...args: any[]) => Rule<any>>(factory: F, messageStart: number): F {
+  return ((...args: unknown[]) => {
+    const rule = factory(...args)
+    return args.slice(messageStart).some(argument => typeof argument === 'string')
+      ? rule : { ...rule, [defaultMessage]: true as const }
+  }) as F
+}
+
+export const required = track(requiredRule, 0)
+export const email = track(emailRule, 0)
+export const koreanTelephone = track(koreanTelephoneRule, 0)
+export const koreanMobile = track(koreanMobileRule, 0)
+export const koreanPhone = track(koreanPhoneRule, 0)
+export const koreanRepresentativeNumber = track(koreanRepresentativeNumberRule, 0)
+export const koreanTollFreeNumber = track(koreanTollFreeNumberRule, 0)
+export const koreanContactNumber = track(koreanContactNumberRule, 0)
+export const koreanFax = track(koreanFaxRule, 0)
+export const koreanPostalCode = track(koreanPostalCodeRule, 0)
+export const koreanBusinessRegistrationNumber = track(koreanBusinessRegistrationNumberRule, 0)
+export const koreanCorporateRegistrationNumber = track(koreanCorporateRegistrationNumberRule, 0)
+export const minLength = track(minLengthRule, 1)
+export const maxLength = track(maxLengthRule, 1)
+export const pattern = track(patternRule, 1)
+export const number = track(numberRule, 0)
+export const integer = track(integerRule, 0)
+export const min = track(minRule, 1)
+export const max = track(maxRule, 1)
+export const url = track(urlRule, 0)
+export const oneOf = track(oneOfRule, 1)
+export const matchesField = track(matchesFieldRule, 1)
+export const accepted = track(acceptedRule, 0)
+export const notOneOf = track(notOneOfRule, 1)
+export const notMatchesField = track(notMatchesFieldRule, 1)
+export const requiredIf = track(requiredIfRule, 1)
+export const date = track(dateRule, 0)
+export const before = track(beforeRule, 1)
+export const after = track(afterRule, 1)
+export const time = track(timeRule, 0)
+export const beforeTime = track(beforeTimeRule, 1)
+export const afterTime = track(afterTimeRule, 1)
+export const minItems = track(minItemsRule, 1)
+export const maxItems = track(maxItemsRule, 1)
+export const uniqueItems = track(uniqueItemsRule, 0)
+export const anyOf = track(anyOfRule, 1)
