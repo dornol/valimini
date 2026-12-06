@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-06
+
 ### 추가
 
 - **필드 단위 검증**: `validate(data, { fields })`와 `validateField(data, field)`로 지정한 필드만 검사합니다.
