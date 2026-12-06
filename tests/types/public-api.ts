@@ -1,5 +1,6 @@
 // Compile-only checks of the published type declarations.
 import {
+  length, between, not, datetime, koreanResidentRegistrationNumber, koreanVehiclePlate,
   when,
   createValidator, required, email, object, each, custom, matchesField, requiredIf, anyOf,
   type ValidationResult, type Validator,
@@ -49,3 +50,10 @@ address.validate({ zip: 1 })
 createValidator<User>({ name: [required()] }, { messages: { required: 'R' } })
 // @ts-expect-error messages values must be strings
 createValidator<User>({ name: [required()] }, { messages: { required: 1 } })
+
+createValidator<User>({
+  name: [length(2), between(1, 3, { allowString: true }), not(required()), datetime({ seconds: true }),
+    koreanResidentRegistrationNumber({ checksum: true }), koreanVehiclePlate()],
+})
+// @ts-expect-error checksum must be a boolean
+koreanResidentRegistrationNumber({ checksum: 'yes' })

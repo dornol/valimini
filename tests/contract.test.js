@@ -47,6 +47,23 @@ const contracts = [
   ['anyOf', [[v.email()]], 'anyOf', '허용된 형식 중 하나에 맞게 입력해주세요.', 'x'],
   ['object', [inner], 'object', '객체를 입력해주세요.', 'x'],
   ['each', [[required()]], 'each', '배열을 입력해주세요.', 'x'],
+  ['length', [2], 'length', '2자로 입력해주세요.', 'a'],
+  ['between', [1, 3, {}], 'between', '1 이상 3 이하로 입력해주세요.', 5],
+  ['alpha', [], 'alpha', '영문자만 입력해주세요.', '1'],
+  ['alphanumeric', [], 'alphanumeric', '영문자와 숫자만 입력해주세요.', '-'],
+  ['uuid', [], 'uuid', 'UUID 형식이 올바르지 않습니다.', 'x'],
+  ['ipv4', [], 'ipv4', 'IPv4 주소 형식이 올바르지 않습니다.', 'x'],
+  ['ipv6', [], 'ipv6', 'IPv6 주소 형식이 올바르지 않습니다.', 'x'],
+  ['startsWith', ['a'], 'startsWith', '"a"(으)로 시작해야 합니다.', 'b'],
+  ['endsWith', ['a'], 'endsWith', '"a"(으)로 끝나야 합니다.', 'b'],
+  ['not', [v.minLength(1)], 'not', '허용되지 않는 값입니다.', 'a'],
+  ['datetime', [{}], 'datetime', '유효한 날짜와 시간을 YYYY-MM-DDTHH:mm 형식으로 입력해주세요.', 'x'],
+  ['beforeDatetime', ['2026-01-02T09:00', {}], 'beforeDatetime', '2026-01-02T09:00 이전 날짜와 시간을 입력해주세요.', '2026-01-02T09:00'],
+  ['afterDatetime', ['2026-01-02T09:00', {}], 'afterDatetime', '2026-01-02T09:00 이후 날짜와 시간을 입력해주세요.', '2026-01-02T09:00'],
+  ['koreanResidentRegistrationNumber', [{}], 'koreanResidentRegistrationNumber', '주민등록번호 형식이 올바르지 않습니다.', 'x'],
+  ['koreanForeignerRegistrationNumber', [{}], 'koreanForeignerRegistrationNumber', '외국인등록번호 형식이 올바르지 않습니다.', 'x'],
+  ['koreanVehiclePlate', [], 'koreanVehiclePlate', '차량번호 형식이 올바르지 않습니다.', 'x'],
+  ['koreanBankAccountNumber', [], 'koreanBankAccountNumber', '계좌번호 형식이 올바르지 않습니다.', 'x'],
 ]
 
 test('every public export is covered by the contract table', () => {
@@ -82,6 +99,11 @@ test('string rules never coerce arrays, boxed strings, or objects with toString'
     koreanCorporateRegistrationNumber: '1101110000010', pattern: 'a', url: 'https://example.com',
     date: '2026-01-01', before: '2026-01-01', after: '2026-01-03', time: '08:00',
     beforeTime: '08:00', afterTime: '10:00', number: '1', integer: '1', min: '3', max: '1',
+    alpha: 'a', alphanumeric: 'a1', uuid: '123e4567-e89b-42d3-a456-426614174000', ipv4: '127.0.0.1',
+    ipv6: '::1', startsWith: 'a', endsWith: 'a', datetime: '2026-01-01T08:00',
+    beforeDatetime: '2026-01-01T08:00', afterDatetime: '2026-01-03T08:00',
+    koreanResidentRegistrationNumber: '900101-1234567', koreanForeignerRegistrationNumber: '900101-5234567',
+    koreanVehiclePlate: '123가4567', koreanBankAccountNumber: '110-123-456789',
   }
   for (const [name, args] of contracts) {
     const sample = samples[name]

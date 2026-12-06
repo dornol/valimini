@@ -151,6 +151,18 @@ npm run preview -- --outDir demo-dist
 
 일반전화, 휴대전화, 팩스에는 숫자 묶음 사이에 하이픈이나 공백을 쓰거나 구분자를 모두 생략할 수 있습니다. 국제 표기는 국내 번호의 앞 `0`을 `+82`로 바꿉니다. 예를 들어 `01012345678`, `02-123-4567`, `070 1234 5678`, `0504-123-4567`, `+82 10-1234-5678`처럼 입력할 수 있습니다. 전국대표번호는 국내 표기를 사용합니다. 전화번호 룰은 내선번호를 제외하며, 실제 개통 여부나 팩스 수신 가능 여부는 확인하지 않습니다.
 
+- `length(n, message?)`: 문자열 또는 배열의 길이가 정확히 `n`인지 검사합니다.
+- `between(min, max, options?, message?)`: `min` 이상 `max` 이하의 숫자를 검사합니다. `options`는 `min`, `max`와 같습니다(`allowString`, `thousandsSeparator`, `exactDecimal`).
+- `alpha(message?)`, `alphanumeric(message?)`: ASCII 영문자만, 또는 영문자와 숫자만 허용합니다. 한글 등 다른 문자는 `pattern`을 사용하세요.
+- `uuid(message?)`: 하이픈이 있는 UUID(버전 1~8, RFC 변형)를 대소문자 구분 없이 받습니다. nil UUID는 거부합니다.
+- `ipv4(message?)`, `ipv6(message?)`: IPv4는 앞자리 0 없는 10진수 4개를, IPv6는 `::` 축약과 끝에 붙는 IPv4 표기(`::ffff:192.168.0.1`)를 받습니다. 영역 ID(`%eth0`)와 CIDR(`/24`)은 거부합니다.
+- `startsWith(prefix, message?)`, `endsWith(suffix, message?)`: 문자열의 시작·끝을 검사합니다.
+- `not(rule, message?)`: 안쪽 규칙이 실패할 때 통과합니다. 빈 값은 다른 규칙처럼 건너뜁니다.
+- `datetime(options?, message?)`: `2026-01-31T09:30` 형태의 날짜와 시간을 검사합니다. `{ seconds: true }`이면 `2026-01-31T09:30:15`를 받습니다. 시간대 표기는 지원하지 않습니다. `beforeDatetime(limit, options?, message?)`, `afterDatetime(limit, options?, message?)`는 같은 형식끼리 비교하며 기준값은 포함하지 않습니다.
+- `koreanResidentRegistrationNumber(options?, message?)`: `900101-1234567` 또는 `9001011234567` 형태의 주민등록번호를 검사합니다. 뒷자리 첫 숫자(1~4, 9, 0)로 세기를 정해 생년월일이 실제 날짜인지 확인합니다. 2020년 10월 이후 부여된 번호는 검증 숫자 규칙을 따르지 않을 수 있어 `{ checksum: true }`를 줄 때만 마지막 숫자를 확인합니다. 실존 여부는 조회하지 않으며, 오류 객체에는 입력값을 담지 않습니다.
+- `koreanForeignerRegistrationNumber(options?, message?)`: 뒷자리 첫 숫자가 5~8인 외국인등록번호를 같은 방식으로 검사합니다. `{ checksum: true }`는 외국인등록번호의 검증 숫자 규칙을 사용합니다.
+- `koreanVehiclePlate(message?)`: `123가4567`, `12가3456`, `서울12가3456` 형태의 자동차 번호판을 검사합니다. 용도 글자는 자가용·렌터카·영업용에 쓰는 글자만 허용하며 외교·군용 번호판은 지원하지 않습니다.
+- `koreanBankAccountNumber(message?)`: 하이픈으로 구분한 숫자 10~16자리를 받습니다. 은행별 자릿수와 검증 숫자는 확인하지 않는 형식 검사입니다.
 - `when(predicate, rules)`: 전체 데이터에 대한 동기 조건이 `true`일 때만 `rules`를 적용합니다. 조건은 매 검증마다 평가하며 boolean을 반환해야 합니다. 안쪽 규칙의 `code`와 `message`가 그대로 오류에 담기고, 안쪽에 `required()`를 넣으면 조건이 참일 때만 필수가 됩니다.
 
 ```js
@@ -177,7 +189,17 @@ const validator = createValidator({
 - 규칙에 직접 넘긴 메시지(`required('...')`, `number({}, '...')` 등)가 항상 우선합니다.
 - `custom` 규칙의 메시지는 바꾸지 않습니다.
 - `object()`/`each(검증기)`의 내부 검증기는 자신의 `messages`를 따르며, 바깥 검증기의 `messages`가 다시 적용되지 않습니다.
-- 값은 고정 문자열입니다. `minLength(3)`의 `3`처럼 규칙 인자가 들어가는 문구는 그 인자를 반영하지 않으므로, 인자가 필요한 문구는 규칙에 직접 지정하세요.
+- 문구에 `{limit}` 같은 자리표시자를 쓰면 규칙 인자로 채웁니다. 알 수 없는 자리표시자는 그대로 남습니다.
+
+| 자리표시자 | 사용할 수 있는 규칙 |
+| --- | --- |
+| `{limit}` | `minLength`, `maxLength`, `length`, `min`, `max`, `minItems`, `maxItems`, `before`, `after`, `beforeTime`, `afterTime`, `beforeDatetime`, `afterDatetime` |
+| `{min}`, `{max}` | `between` |
+| `{prefix}`, `{suffix}` | `startsWith`, `endsWith` |
+
+```js
+createValidator({ name: [minLength(3)] }, { messages: { minLength: '{limit}자 이상 입력해주세요.' } });
+```
 
 ## 필드 단위 검증
 

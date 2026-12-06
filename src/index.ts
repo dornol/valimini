@@ -9,6 +9,7 @@ interface RuleIssue {
   path: ValidationPath
   /** True when `message` is a library default that a validator's `messages` option may replace. */
   replaceable?: boolean
+  params?: Rule['params']
 }
 
 export type ValidationData = Record<string, unknown>
@@ -17,6 +18,8 @@ export interface Rule<Data extends object = ValidationData> {
   readonly code: string
   readonly message: string
   readonly required?: boolean
+  /** Values a `messages` template may reference as `{name}`, e.g. `{limit}` for `minLength`. */
+  readonly params?: Readonly<Record<string, string | number>>
   readonly [defaultMessage]?: true
   readonly test: (value: unknown, data: Readonly<Partial<Data>>) => boolean
   readonly [inspectIssues]?: (value: unknown, data: Readonly<Partial<Data>>) => readonly RuleIssue[]
@@ -186,7 +189,7 @@ function lengthRule(code: string, limit: number, message: string, compare: (size
     throw new RangeError('길이는 0 이상의 안전한 정수여야 합니다.')
   }
   return {
-    code, message,
+    code, message, params: { limit },
     test: value => (typeof value === 'string' || Array.isArray(value)) && compare(value.length),
   }
 }
@@ -236,6 +239,7 @@ function numericRule(
   defaultMessage: string,
   compare: (value: number, decimalText?: string) => boolean,
   message?: string,
+  params?: Rule['params'],
 ): Rule {
   const options = typeof argument === 'string' ? {} : { ...argument }
   if (options.thousandsSeparator !== undefined && options.thousandsSeparator !== ',') {
@@ -247,6 +251,7 @@ function numericRule(
   return {
     code,
     message: typeof argument === 'string' ? argument : message ?? defaultMessage,
+    ...params && { params },
     test: value => {
       if (typeof value === 'string' && options.allowString) {
         const text = value.trim()
@@ -303,7 +308,7 @@ function rangeRule(
       return withinRange(compareDecimals(decimalParts(decimalText), decimalLimit))
     }
     return withinRange(value - limit)
-  }, message)
+  }, message, { limit })
 }
 
 function minRule(limit: number, options: RangeOptions | string = {}, message?: string): Rule {
@@ -393,12 +398,12 @@ function dateRule(message = '유효한 날짜를 YYYY-MM-DD 형식으로 입력�
 
 function beforeRule(limit: string, message = `${limit} 이전 날짜를 입력해주세요.`): Rule {
   if (!isDate(limit)) throw new RangeError('기준 날짜는 유효한 YYYY-MM-DD 문자열이어야 합니다.')
-  return { code: 'before', message, test: value => isDate(value) && value < limit }
+  return { code: 'before', message, params: { limit }, test: value => isDate(value) && value < limit }
 }
 
 function afterRule(limit: string, message = `${limit} 이후 날짜를 입력해주세요.`): Rule {
   if (!isDate(limit)) throw new RangeError('기준 날짜는 유효한 YYYY-MM-DD 문자열이어야 합니다.')
-  return { code: 'after', message, test: value => isDate(value) && value > limit }
+  return { code: 'after', message, params: { limit }, test: value => isDate(value) && value > limit }
 }
 
 export interface TimeOptions {
@@ -432,7 +437,7 @@ function timeRangeRule(
   const settings = timeParts(options, message, fallback)
   if (!isTime(limit, settings.seconds)) throw new RangeError('기준 시간 형식이 올바르지 않습니다.')
   return {
-    code, message: settings.message,
+    code, message: settings.message, params: { limit },
     test: value => isTime(value, settings.seconds) && compare(value),
   }
 }
@@ -448,7 +453,7 @@ function afterTimeRule(limit: string, options: TimeArgument = {}, message?: stri
 function itemsRule(code: string, limit: number, message: string, compare: (size: number) => boolean): Rule {
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('항목 수는 0 이상의 안전한 정수여야 합니다.')
   return {
-    code, message, required: true,
+    code, message, required: true, params: { limit },
     // Missing optional values are skipped, but an existing empty array has a length to check.
     test: value => Array.isArray(value) ? compare(value.length) : isEmpty(value),
   }
@@ -466,6 +471,190 @@ function uniqueItemsRule(message = '중복된 항목이 있습니다.'): Rule {
   return {
     code: 'uniqueItems', message,
     test: value => Array.isArray(value) && new Set(value).size === value.length,
+  }
+}
+
+function lengthExactRule(limit: number, message = `${limit}자로 입력해주세요.`): Rule {
+  return lengthRule('length', limit, message, size => size === limit)
+}
+
+function betweenRule(lower: number, upper: number, options: RangeOptions | string = {}, message?: string): Rule {
+  if (!isFiniteNumber(lower) || !isFiniteNumber(upper)) throw new RangeError('범위는 유한한 숫자여야 합니다.')
+  if (lower > upper) throw new RangeError('최솟값은 최댓값보다 클 수 없습니다.')
+  const numeric = typeof options === 'string' ? {} : options
+  const atLeast = minRule(lower, numeric)
+  const atMost = maxRule(upper, numeric)
+  return {
+    code: 'between',
+    message: typeof options === 'string' ? options : message ?? `${lower} 이상 ${upper} 이하로 입력해주세요.`,
+    params: { min: lower, max: upper },
+    test: (value, data) => atLeast.test(value, data) && atMost.test(value, data),
+  }
+}
+
+function alphaRule(message = '영문자만 입력해주세요.'): Rule {
+  return { code: 'alpha', message, test: value => typeof value === 'string' && /^[A-Za-z]+$/.test(value) }
+}
+
+function alphanumericRule(message = '영문자와 숫자만 입력해주세요.'): Rule {
+  return { code: 'alphanumeric', message, test: value => typeof value === 'string' && /^[A-Za-z0-9]+$/.test(value) }
+}
+
+function uuidRule(message = 'UUID 형식이 올바르지 않습니다.'): Rule {
+  return {
+    code: 'uuid', message,
+    test: value => typeof value === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value),
+  }
+}
+
+function isIPv4(value: string): boolean {
+  const parts = value.split('.')
+  return parts.length === 4 && parts.every(part => /^(?:0|[1-9][0-9]{0,2})$/.test(part) && Number(part) <= 255)
+}
+
+function isIPv6(value: string): boolean {
+  if (!/^[0-9A-Fa-f:.]+$/.test(value)) return false
+  const halves = value.split('::')
+  if (halves.length > 2) return false
+  const split = (half: string) => half === '' ? [] : half.split(':')
+  const head = split(halves[0])
+  const tail = halves.length === 2 ? split(halves[1]) : []
+  const groups = [...head, ...tail]
+  // An embedded IPv4 address is only valid as the final group of the whole address.
+  const lastCanBeIPv4 = halves.length === 1 || tail.length > 0
+  let size = 0
+  for (const [index, group] of groups.entries()) {
+    if (group.includes('.')) {
+      if (index !== groups.length - 1 || !lastCanBeIPv4 || !isIPv4(group)) return false
+      size += 2
+    } else if (/^[0-9A-Fa-f]{1,4}$/.test(group)) {
+      size += 1
+    } else {
+      return false
+    }
+  }
+  return halves.length === 1 ? size === 8 : size <= 7
+}
+
+function ipv4Rule(message = 'IPv4 주소 형식이 올바르지 않습니다.'): Rule {
+  return { code: 'ipv4', message, test: value => typeof value === 'string' && isIPv4(value) }
+}
+
+function ipv6Rule(message = 'IPv6 주소 형식이 올바르지 않습니다.'): Rule {
+  return { code: 'ipv6', message, test: value => typeof value === 'string' && isIPv6(value) }
+}
+
+function startsWithRule(prefix: string, message = `"${prefix}"(으)로 시작해야 합니다.`): Rule {
+  return { code: 'startsWith', message, params: { prefix }, test: value => typeof value === 'string' && value.startsWith(prefix) }
+}
+
+function endsWithRule(suffix: string, message = `"${suffix}"(으)로 끝나야 합니다.`): Rule {
+  return { code: 'endsWith', message, params: { suffix }, test: value => typeof value === 'string' && value.endsWith(suffix) }
+}
+
+/** Passes when the wrapped rule fails. Empty values are skipped like any other optional rule. */
+function notRule<Data extends object = ValidationData>(
+  rule: Rule<Data>, message = '허용되지 않는 값입니다.',
+): Rule<Data> {
+  const inner = { ...rule }
+  return {
+    code: 'not', message,
+    test: (value, data) => runRules([{ ...inner, required: true }], value, data).length > 0,
+  }
+}
+
+function isDateTime(value: unknown, seconds: boolean): value is string {
+  if (typeof value !== 'string') return false
+  const separator = value.indexOf('T')
+  return separator > 0 && isDate(value.slice(0, separator)) && isTime(value.slice(separator + 1), seconds)
+}
+
+function datetimeRule(options: TimeArgument = {}, message?: string): Rule {
+  const settings = timeParts(options, message, '유효한 날짜와 시간을 YYYY-MM-DDTHH:mm 형식으로 입력해주세요.')
+  return { code: 'datetime', message: settings.message, test: value => isDateTime(value, settings.seconds) }
+}
+
+function datetimeRangeRule(
+  code: string, limit: string, options: TimeArgument, message: string | undefined,
+  fallback: string, compare: (value: string) => boolean,
+): Rule {
+  const settings = timeParts(options, message, fallback)
+  if (!isDateTime(limit, settings.seconds)) throw new RangeError('기준 날짜와 시간 형식이 올바르지 않습니다.')
+  return {
+    code, message: settings.message, params: { limit },
+    test: value => isDateTime(value, settings.seconds) && compare(value),
+  }
+}
+
+function beforeDatetimeRule(limit: string, options: TimeArgument = {}, message?: string): Rule {
+  return datetimeRangeRule('beforeDatetime', limit, options, message, `${limit} 이전 날짜와 시간을 입력해주세요.`, value => value < limit)
+}
+
+function afterDatetimeRule(limit: string, options: TimeArgument = {}, message?: string): Rule {
+  return datetimeRangeRule('afterDatetime', limit, options, message, `${limit} 이후 날짜와 시간을 입력해주세요.`, value => value > limit)
+}
+
+export interface KoreanRegistrationNumberOptions {
+  /** Also verify the check digit. Numbers issued since October 2020 may not satisfy it. */
+  readonly checksum?: boolean
+}
+
+const registrationWeights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]
+
+function isRegistrationNumber(value: unknown, genders: string, foreigner: boolean, checksum: boolean): boolean {
+  if (typeof value !== 'string' || !/^[0-9]{6}-?[0-9]{7}$/.test(value)) return false
+  const digits = value.replace('-', '')
+  const gender = digits[6]
+  if (!genders.includes(gender)) return false
+  const century = '90'.includes(gender) ? 1800 : '1256'.includes(gender) ? 1900 : 2000
+  const year = century + Number(digits.slice(0, 2))
+  if (!isDate(`${year}-${digits.slice(2, 4)}-${digits.slice(4, 6)}`)) return false
+  if (!checksum) return true
+  const sum = registrationWeights.reduce((total, weight, index) => total + Number(digits[index]) * weight, 0)
+  const check = (11 - sum % 11) % 10
+  return (foreigner ? (check + 2) % 10 : check) === Number(digits[12])
+}
+
+function koreanResidentRegistrationNumberRule(
+  options: KoreanRegistrationNumberOptions | string = {},
+  message = '주민등록번호 형식이 올바르지 않습니다.',
+): Rule {
+  const checksum = typeof options !== 'string' && options.checksum === true
+  return {
+    code: 'koreanResidentRegistrationNumber', message: typeof options === 'string' ? options : message,
+    test: value => isRegistrationNumber(value, '123490', false, checksum),
+  }
+}
+
+function koreanForeignerRegistrationNumberRule(
+  options: KoreanRegistrationNumberOptions | string = {},
+  message = '외국인등록번호 형식이 올바르지 않습니다.',
+): Rule {
+  const checksum = typeof options !== 'string' && options.checksum === true
+  return {
+    code: 'koreanForeignerRegistrationNumber', message: typeof options === 'string' ? options : message,
+    test: value => isRegistrationNumber(value, '5678', true, checksum),
+  }
+}
+
+const vehiclePlateRegions = '서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주'
+// Private, rental, and commercial use letters (e.g. 가, 허, 하, 호, 배).
+const vehiclePlateLetters = '가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주바사아자배하허호'
+const vehiclePlate = new RegExp(`^(?:(?:${vehiclePlateRegions}) ?[0-9]{2}|[0-9]{2,3})[${vehiclePlateLetters}][0-9]{4}$`)
+
+function koreanVehiclePlateRule(message = '차량번호 형식이 올바르지 않습니다.'): Rule {
+  return { code: 'koreanVehiclePlate', message, test: value => typeof value === 'string' && vehiclePlate.test(value) }
+}
+
+function koreanBankAccountNumberRule(message = '계좌번호 형식이 올바르지 않습니다.'): Rule {
+  return {
+    code: 'koreanBankAccountNumber', message,
+    test: value => {
+      if (typeof value !== 'string' || !/^[0-9]+(?:-[0-9]+)*$/.test(value)) return false
+      const digits = value.replaceAll('-', '').length
+      return digits >= 10 && digits <= 16
+    },
   }
 }
 
@@ -512,7 +701,7 @@ function runRules<Data extends object>(
       throw new TypeError('검증 규칙은 boolean을 반환해야 합니다. 비동기 규칙은 지원하지 않습니다.')
     }
     if (!passed) {
-      return [{ code: rule.code, message: rule.message, path: [], replaceable: rule[defaultMessage] === true }]
+      return [{ code: rule.code, message: rule.message, path: [], replaceable: rule[defaultMessage] === true, params: rule.params }]
     }
   }
   return []
@@ -616,8 +805,15 @@ export interface ValidatorOptions {
   /**
    * Replaces the default message of rules that were created without an explicit message.
    * A message passed to a rule always wins. Messages of `custom` rules are never replaced.
+   * Templates may use `{limit}` (length, range, date, time and item rules), `{min}`/`{max}`
+   * (`between`), `{prefix}` and `{suffix}`; unknown placeholders are left as written.
    */
   messages?: RuleMessages
+}
+
+function interpolate(template: string, params: Rule['params']): string {
+  return template.replace(/\{([A-Za-z0-9_]+)\}/g, (placeholder, key: string) =>
+    params && Object.hasOwn(params, key) ? String(params[key]) : placeholder)
 }
 
 export function createValidator<Data extends object = ValidationData>(
@@ -649,7 +845,8 @@ export function createValidator<Data extends object = ValidationData>(
       if (!issues.length) continue
       const fieldErrors = issues.map(issue => {
         const path = [field, ...issue.path]
-        const message = issue.replaceable ? messages.get(issue.code) ?? issue.message : issue.message
+        const template = issue.replaceable ? messages.get(issue.code) : undefined
+        const message = template === undefined ? issue.message : interpolate(template, issue.params)
         return { code: issue.code, message, path, name: pathToName(path) }
       })
       Object.defineProperty(errors, field, {
@@ -718,3 +915,20 @@ export const minItems = track(minItemsRule, 1)
 export const maxItems = track(maxItemsRule, 1)
 export const uniqueItems = track(uniqueItemsRule, 0)
 export const anyOf = track(anyOfRule, 1)
+export const length = track(lengthExactRule, 1)
+export const between = track(betweenRule, 2)
+export const alpha = track(alphaRule, 0)
+export const alphanumeric = track(alphanumericRule, 0)
+export const uuid = track(uuidRule, 0)
+export const ipv4 = track(ipv4Rule, 0)
+export const ipv6 = track(ipv6Rule, 0)
+export const startsWith = track(startsWithRule, 1)
+export const endsWith = track(endsWithRule, 1)
+export const not = track(notRule, 1)
+export const datetime = track(datetimeRule, 0)
+export const beforeDatetime = track(beforeDatetimeRule, 1)
+export const afterDatetime = track(afterDatetimeRule, 1)
+export const koreanResidentRegistrationNumber = track(koreanResidentRegistrationNumberRule, 0)
+export const koreanForeignerRegistrationNumber = track(koreanForeignerRegistrationNumberRule, 0)
+export const koreanVehiclePlate = track(koreanVehiclePlateRule, 0)
+export const koreanBankAccountNumber = track(koreanBankAccountNumberRule, 0)
