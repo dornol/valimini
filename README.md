@@ -224,6 +224,25 @@ const field = await validator.validateFieldAsync(values, 'email', { signal });
 - 빈 값은 다른 규칙처럼 건너뜁니다. 필수는 `required()`로 지정하세요.
 - `when`, `each`, `object`, `anyOf`, `not` 안에서도 사용할 수 있습니다. `each`의 항목은 동시에 검사합니다.
 - `signal`(`AbortSignal`)을 넘기면 규칙에 `context.signal`로 전달하고, 중단하면 `signal.reason`으로 reject합니다. 입력이 빠르게 바뀌는 blur 검증에서는 이전 요청을 `abort()`하고 새로 호출해 늦게 도착한 응답이 결과를 덮어쓰지 않게 하세요.
+- 키 입력마다 검증하려면 동기 `validate`/`validateField`에 `{ skipAsync: true }`를 주세요. 비동기 규칙을 던지지 않고 건너뛰며(통과로 처리), 동기 규칙만 즉시 검사합니다. 서버 조회는 입력이 멈춘 뒤 `validateFieldAsync`로 따로 호출하세요. `not` 안쪽에서 건너뛴 규칙은 결과를 알 수 없으므로 통과로 처리합니다.
+
+```js
+input.addEventListener('input', () => {
+  render(validator.validateField(readValues(), 'email', { skipAsync: true })); // 즉시, 동기 규칙만
+
+  clearTimeout(timer);
+  controller?.abort();
+  timer = setTimeout(async () => {                                              // 멈춘 뒤, 전체 규칙
+    controller = new AbortController();
+    try {
+      render(await validator.validateFieldAsync(readValues(), 'email', { signal: controller.signal }));
+    } catch (error) {
+      if (error.name !== 'AbortError') throw error;
+    }
+  }, 400);
+});
+```
+
 - 규칙이 던진 예외와 boolean이 아닌 반환값은 reject로 전달됩니다. `asyncCustom`의 메시지는 `messages` 옵션으로 바꾸지 않습니다.
 
 ## 필드 단위 검증

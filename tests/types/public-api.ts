@@ -67,3 +67,6 @@ void pending
 void asyncUser.validateFieldAsync({ name: 'a' }, 'name', { signal: undefined })
 // @ts-expect-error validateFieldAsync only accepts known field names
 asyncUser.validateFieldAsync({ name: 'a' }, 'nope')
+
+void asyncUser.validate({ name: 'a' }, { skipAsync: true, fields: ['name'] })
+void asyncUser.validateField({ name: 'a' }, 'name', { skipAsync: true })

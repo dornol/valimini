@@ -145,3 +145,57 @@ test('asyncCustom defaults to its own code and is never replaced by messages', a
   const result = await createValidator({ a: [rule] }, { messages: { asyncCustom: 'X' } }).validateAsync({ a: 1 })
   assert.equal(result.firstError.message, '내 메시지')
 })
+
+test('skipAsync runs synchronous rules and skips asynchronous ones as passing', async () => {
+  const calls = []
+  const validator = createValidator({ email: [required(), email(), available(calls)], name: [required()] })
+  assert.equal(validator.validate({ email: 'a@example.com', name: 'x' }, { skipAsync: true }).valid, true)
+  const bad = validator.validate({ email: 'nope', name: '' }, { skipAsync: true })
+  assert.deepEqual(Object.keys(bad.errors), ['email', 'name'])
+  assert.equal(bad.errors.email[0].code, 'email')
+  assert.deepEqual(calls, [])
+  assert.throws(() => validator.validate({ email: 'a@example.com', name: 'x' }), TypeError)
+})
+
+test('validateField accepts skipAsync and still validates only that field', () => {
+  const validator = createValidator({ email: [email(), available()], name: [required()] })
+  assert.equal(validator.validateField({ email: 'a@example.com' }, 'email', { skipAsync: true }).valid, true)
+  assert.equal(validator.validateField({ email: 'x' }, 'email', { skipAsync: true }).firstError.code, 'email')
+  assert.throws(() => validator.validateField({ email: 'a@example.com' }, 'email'), TypeError)
+})
+
+test('skipAsync reaches asynchronous rules inside when, each, object and anyOf', () => {
+  const inner = createValidator({ email: [email(), available()] })
+  const validator = createValidator({
+    w: [when(() => true, [minLength(2), available()])],
+    list: [each([minLength(2), available()])],
+    objs: [each(inner)],
+    obj: [object(inner)],
+    any: [anyOf([email(), available()])],
+  })
+  const ok = validator.validate({
+    w: 'ab', list: ['ab'], objs: [{ email: 'a@example.com' }], obj: { email: 'a@example.com' }, any: 'whatever',
+  }, { skipAsync: true })
+  assert.equal(ok.valid, true)
+  const bad = validator.validate({ w: 'a', list: ['a'], objs: [{ email: 'x' }], obj: { email: 'x' } }, { skipAsync: true })
+  assert.deepEqual(Object.keys(bad.errors), ['w', 'list', 'objs', 'obj'])
+  assert.deepEqual(bad.errors.objs.map(e => e.name), ['objs[0].email'])
+})
+
+test('not does not fail when its inner rule was skipped, but still uses synchronous results', () => {
+  const validator = createValidator({
+    asyncInner: [not(available())],
+    syncInner: [not(minLength(3))],
+    nestedValidator: [not(object(createValidator({ email: [available()] })))],
+  })
+  assert.equal(validator.validate({ asyncInner: 'a@example.com', nestedValidator: { email: 'x' } }, { skipAsync: true }).valid, true)
+  assert.equal(validator.validate({ syncInner: 'abcd' }, { skipAsync: true }).valid, false)
+  assert.equal(validator.validate({ syncInner: 'ab' }, { skipAsync: true }).valid, true)
+})
+
+test('keystroke pattern: skipAsync first, then the full asynchronous check', async () => {
+  const validator = createValidator({ email: [required(), email(), available()] })
+  const values = { email: 'a@example.com' }
+  assert.equal(validator.validateField(values, 'email', { skipAsync: true }).valid, true)
+  assert.equal((await validator.validateFieldAsync(values, 'email')).firstError.code, 'taken')
+})
