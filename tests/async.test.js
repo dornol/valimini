@@ -199,3 +199,39 @@ test('keystroke pattern: skipAsync first, then the full asynchronous check', asy
   assert.equal(validator.validateField(values, 'email', { skipAsync: true }).valid, true)
   assert.equal((await validator.validateFieldAsync(values, 'email')).firstError.code, 'taken')
 })
+
+test('asynchronous object and each report structural errors and honor custom messages', async () => {
+  const inner = createValidator({ email: [available()] })
+  const validator = createValidator({
+    o: [object(inner)], oc: [object(inner, '객체 아님')],
+    e: [each([available()])], ec: [each([available()], '배열 아님')], ev: [each(inner)],
+  })
+  const { errors } = await validator.validateAsync({ o: 1, oc: 1, e: 1, ec: 1, ev: [1] })
+  assert.deepEqual(errors.o.map(e => [e.code, e.message]), [['object', '객체를 입력해주세요.']])
+  assert.equal(errors.oc[0].message, '객체 아님')
+  assert.deepEqual(errors.e.map(e => [e.code, e.message]), [['each', '배열을 입력해주세요.']])
+  assert.equal(errors.ec[0].message, '배열 아님')
+  assert.deepEqual(errors.ev.map(e => [e.name, e.code]), [['ev[0]', 'object']])
+})
+
+test('structural messages of asynchronous containers follow the messages option', async () => {
+  const inner = createValidator({ email: [available()] })
+  const validator = createValidator({ o: [object(inner)], e: [each([available()])] },
+    { messages: { object: 'O', each: 'E' } })
+  const { errors } = await validator.validateAsync({ o: 1, e: 1 })
+  assert.deepEqual([errors.o[0].message, errors.e[0].message], ['O', 'E'])
+})
+
+test('when and not expose a working synchronous test', () => {
+  assert.equal(when(() => true, [required()]).test('', {}), false)
+  assert.equal(when(() => false, [required()]).test('', {}), true)
+  assert.equal(not(minLength(3)).test('ab', {}), true)
+  assert.equal(not(minLength(3)).test('abc', {}), false)
+})
+
+test('sparse arrays and holes are validated asynchronously like synchronously', async () => {
+  const validator = createValidator({ list: [each([required(), available()])] })
+  // eslint-disable-next-line no-sparse-arrays
+  const result = await validator.validateAsync({ list: ['b@example.com', , 'c@example.com'] })
+  assert.deepEqual(result.errors.list.map(e => [e.name, e.code]), [['list[1]', 'required']])
+})

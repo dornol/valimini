@@ -157,3 +157,12 @@ test('templates work through each, when and nested items', () => {
   assert.equal(errors.list[0].message, '2자 이상')
   assert.equal(errors.w[0].message, '1자 이하')
 })
+
+test('registration numbers resolve the century from the gender digit, including 1800s', () => {
+  const rule = v.koreanResidentRegistrationNumber()
+  accepts(rule, '000229-4234567', '991231-2234567', '500101-9234567', '500101-0234567')
+  // 1800 and 1900 were not leap years in the way 2000 was: 1900-02-29 does not exist.
+  rejects(rule, '000229-1234567', '000229-9234567', '000230-4234567')
+  accepts(v.koreanForeignerRegistrationNumber(), '000229-8234567')
+  rejects(v.koreanForeignerRegistrationNumber(), '000229-5234567')
+})
