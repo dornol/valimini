@@ -160,8 +160,8 @@ npm run preview -- --outDir demo-dist
 - `not(rule, message?)`: 안쪽 규칙이 실패할 때 통과합니다. 빈 값은 다른 규칙처럼 건너뜁니다.
 - `datetime(options?, message?)`: `2026-01-31T09:30` 형태의 날짜와 시간을 검사합니다. `{ seconds: true }`이면 `2026-01-31T09:30:15`를 받습니다. 시간대 표기는 지원하지 않습니다. `beforeDatetime(limit, options?, message?)`, `afterDatetime(limit, options?, message?)`는 같은 형식끼리 비교하며 기준값은 포함하지 않습니다.
 - `koreanResidentRegistrationNumber(options?, message?)`: `900101-1234567` 또는 `9001011234567` 형태의 주민등록번호를 검사합니다. 뒷자리 첫 숫자(1~4, 9, 0)로 세기를 정해 생년월일이 실제 날짜인지 확인합니다. 2020년 10월 이후 부여된 번호는 검증 숫자 규칙을 따르지 않을 수 있어 `{ checksum: true }`를 줄 때만 마지막 숫자를 확인합니다. 실존 여부는 조회하지 않으며, 오류 객체에는 입력값을 담지 않습니다.
-- `koreanForeignerRegistrationNumber(options?, message?)`: 뒷자리 첫 숫자가 5~8인 외국인등록번호를 같은 방식으로 검사합니다. `{ checksum: true }`는 외국인등록번호의 검증 숫자 규칙을 사용합니다.
-- `koreanVehiclePlate(message?)`: `123가4567`, `12가3456`, `서울12가3456` 형태의 자동차 번호판을 검사합니다. 용도 글자는 자가용·렌터카·영업용에 쓰는 글자만 허용하며 외교·군용 번호판은 지원하지 않습니다.
+- `koreanForeignerRegistrationNumber(options?, message?)`: 뒷자리 첫 숫자가 5~8인 외국인등록번호를 같은 방식으로 검사합니다. `{ checksum: true }`는 외국인등록번호의 검증 숫자 규칙을 사용합니다. 이 규칙(주민등록번호 계산값에 2를 더한 값을 10으로 나눈 나머지)은 공식 규격 문서가 아니라 널리 쓰이는 구현을 따른 것이므로, 엄격한 확인이 필요하면 법무부 진위 확인을 함께 사용하세요.
+- `koreanVehiclePlate(message?)`: `123가4567`, `12가3456`, `서울12가3456` 형태의 자동차 번호판을 검사합니다. 용도 글자는 비사업용(가~마, 거~저, 고~조, 구~주), 사업용(아·바·사·자), 택배(배), 렌터카(허·하·호)만 허용하며 외교·군용 번호판은 지원하지 않습니다.
 - `koreanBankAccountNumber(message?)`: 하이픈으로 구분한 숫자 10~16자리를 받습니다. 은행별 자릿수와 검증 숫자는 확인하지 않는 형식 검사입니다.
 - `when(predicate, rules)`: 전체 데이터에 대한 동기 조건이 `true`일 때만 `rules`를 적용합니다. 조건은 매 검증마다 평가하며 boolean을 반환해야 합니다. 안쪽 규칙의 `code`와 `message`가 그대로 오류에 담기고, 안쪽에 `required()`를 넣으면 조건이 참일 때만 필수가 됩니다.
 
