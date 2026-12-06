@@ -796,11 +796,10 @@ async function runRulesAsync<Data extends object>(
   for (const rule of rules) {
     context.signal?.throwIfAborted()
     if (isEmpty(value) && !rule.required) continue
+    // Every container rule has an asynchronous variant, so the synchronous inspector is never needed here.
     const inspect = rule[inspectIssuesAsync]
-      ? (v: unknown, d: Readonly<Partial<Data>>) => rule[inspectIssuesAsync]!(v, d, context)
-      : rule[inspectIssues] && ((v: unknown, d: Readonly<Partial<Data>>) => rule[inspectIssues]!(v, d))
     if (inspect) {
-      const issues = await inspect(value, data)
+      const issues = await inspect(value, data, context)
       context.signal?.throwIfAborted()
       if (issues.length) return issues
       continue
