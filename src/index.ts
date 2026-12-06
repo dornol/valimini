@@ -473,8 +473,15 @@ export function custom<Data extends object = ValidationData>(
   return { code, message, test }
 }
 
+export interface ValidateOptions<Data extends object = ValidationData> {
+  /** Validate only these fields. Fields without rules are treated as valid. */
+  fields?: readonly (keyof Data & string)[]
+}
+
 export interface Validator<Data extends object = ValidationData> {
-  validate(data: Partial<Data>): ValidationResult
+  validate(data: Partial<Data>, options?: ValidateOptions<Data>): ValidationResult
+  /** Validate a single field, e.g. on blur or input. Equivalent to `validate(data, { fields: [field] })`. */
+  validateField(data: Partial<Data>, field: keyof Data & string): ValidationResult
 }
 
 /** Convert a path into the exact input name expected by the HTML integration. */
@@ -503,6 +510,27 @@ function runRules<Data extends object>(
     if (!passed) return [{ code: rule.code, message: rule.message, path: [] }]
   }
   return []
+}
+
+/** Apply the given rules only while the predicate returns true. */
+export function when<Data extends object = ValidationData>(
+  predicate: (data: Readonly<Partial<Data>>) => boolean,
+  rules: readonly Rule<Data>[],
+): Rule<Data> {
+  if (rules.length === 0) throw new RangeError('when에는 하나 이상의 검증 룰이 필요합니다.')
+  const inner = rules.map(rule => ({ ...rule }))
+  const inspect = (value: unknown, data: Readonly<Partial<Data>>): readonly RuleIssue[] => {
+    const active = predicate(data)
+    if (typeof active !== 'boolean') throw new TypeError('when 조건은 boolean을 반환해야 합니다.')
+    return active ? runRules(inner, value, data) : []
+  }
+  return {
+    code: 'when', message: '',
+    // Always run so inner rules (e.g. required) see empty values; runRules skips the rest itself.
+    required: true,
+    test: (value, data) => inspect(value, data).length === 0,
+    [inspectIssues]: inspect,
+  }
 }
 
 export function anyOf<Data extends object = ValidationData>(
@@ -577,31 +605,36 @@ export function createValidator<Data extends object = ValidationData>(rules: Rul
       field, (entries as readonly Rule<Data>[]).map(rule => ({ ...rule })),
     ] as const)
 
+  const validate = (data: Partial<Data>, options: ValidateOptions<Data> = {}): ValidationResult => {
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+      throw new TypeError('validate에는 객체를 전달해주세요.')
+    }
+    const only = options.fields ? new Set<string>(options.fields) : null
+    const errors: Record<string, FieldError[]> = {}
+    let firstError: FirstError | null = null
+
+    for (const [field, entries] of fields) {
+      if (only && !only.has(field)) continue
+      const value = Object.hasOwn(data, field) ? (data as Record<string, unknown>)[field] : undefined
+      const issues = runRules(entries, value, data)
+      if (!issues.length) continue
+      const fieldErrors = issues.map(issue => {
+        const path = [field, ...issue.path]
+        return { code: issue.code, message: issue.message, path, name: pathToName(path) }
+      })
+      Object.defineProperty(errors, field, {
+        value: fieldErrors, enumerable: true, configurable: true, writable: true,
+      })
+      firstError ??= { field, ...fieldErrors[0] }
+    }
+
+    return firstError
+      ? { valid: false, errors, firstError }
+      : { valid: true, errors, firstError: null }
+  }
+
   return {
-    validate(data: Partial<Data>): ValidationResult {
-      if (data === null || typeof data !== 'object' || Array.isArray(data)) {
-        throw new TypeError('validate에는 객체를 전달해주세요.')
-      }
-      const errors: Record<string, FieldError[]> = {}
-      let firstError: FirstError | null = null
-
-      for (const [field, entries] of fields) {
-        const value = Object.hasOwn(data, field) ? (data as Record<string, unknown>)[field] : undefined
-        const issues = runRules(entries, value, data)
-        if (!issues.length) continue
-        const fieldErrors = issues.map(issue => {
-          const path = [field, ...issue.path]
-          return { code: issue.code, message: issue.message, path, name: pathToName(path) }
-        })
-        Object.defineProperty(errors, field, {
-          value: fieldErrors, enumerable: true, configurable: true, writable: true,
-        })
-        firstError ??= { field, ...fieldErrors[0] }
-      }
-
-      return firstError
-        ? { valid: false, errors, firstError }
-        : { valid: true, errors, firstError: null }
-    },
+    validate,
+    validateField: (data, field) => validate(data, { fields: [field] }),
   }
 }

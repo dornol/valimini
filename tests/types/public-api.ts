@@ -1,5 +1,6 @@
 // Compile-only checks of the published type declarations.
 import {
+  when,
   createValidator, required, email, object, each, custom, matchesField, requiredIf, anyOf,
   type ValidationResult, type Validator,
 } from '../../dist/index.js'
@@ -21,6 +22,11 @@ const user = createValidator<User>({
 createValidator<User>({ name: Math.random() > 0.5 ? [required()] : undefined })
 
 const result: ValidationResult = user.validate({ name: 'a' })
+user.validate({ name: 'a' }, { fields: ['name'] })
+user.validateField({ name: 'a' }, 'name')
+// @ts-expect-error validateField only accepts known field names
+user.validateField({ name: 'a' }, 'nope')
+when<User>(data => data.name === 'x', [required(), email()])
 if (!result.valid) {
   const name: string = result.firstError.name
   void name

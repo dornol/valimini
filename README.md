@@ -151,6 +151,24 @@ npm run preview -- --outDir demo-dist
 
 일반전화, 휴대전화, 팩스에는 숫자 묶음 사이에 하이픈이나 공백을 쓰거나 구분자를 모두 생략할 수 있습니다. 국제 표기는 국내 번호의 앞 `0`을 `+82`로 바꿉니다. 예를 들어 `01012345678`, `02-123-4567`, `070 1234 5678`, `0504-123-4567`, `+82 10-1234-5678`처럼 입력할 수 있습니다. 전국대표번호는 국내 표기를 사용합니다. 전화번호 룰은 내선번호를 제외하며, 실제 개통 여부나 팩스 수신 가능 여부는 확인하지 않습니다.
 
+- `when(predicate, rules)`: 전체 데이터에 대한 동기 조건이 `true`일 때만 `rules`를 적용합니다. 조건은 매 검증마다 평가하며 boolean을 반환해야 합니다. 안쪽 규칙의 `code`와 `message`가 그대로 오류에 담기고, 안쪽에 `required()`를 넣으면 조건이 참일 때만 필수가 됩니다.
+
+```js
+const validator = createValidator({
+  delivery: [],
+  address: [when(data => data.delivery === true, [required(), minLength(5)])],
+});
+```
+
+## 필드 단위 검증
+
+`validate(data, { fields })`와 `validateField(data, field)`는 지정한 필드만 검사합니다. 입력 중이거나 blur 시점에 해당 필드의 오류만 갱신할 때 사용합니다. 다른 필드의 값은 `matchesField`, `requiredIf`, `when` 조건에 그대로 전달됩니다. 규칙이 없는 필드는 유효로 처리합니다.
+
+```js
+const result = validator.validateField(formValues, 'email');
+const partial = validator.validate(formValues, { fields: ['email', 'password'] });
+```
+
 빈 값은 일반 규칙에서 건너뜁니다. `required`, `requiredIf`, `accepted`는 빈 값에서도 실행하며, 배열 개수 규칙은 빈 배열의 길이도 검사합니다. 필수 항목에는 `required()`를 추가하세요. 각 필드에서 처음 실패한 규칙의 오류를 수집하고 다른 필드의 검증은 계속합니다. `object`가 실패하면 내부 각 속성의 오류를 모읍니다. `each`가 실패하면 각 항목의 오류를 모으며, 항목별로는 처음 실패한 규칙까지만 검사합니다. 객체 항목은 각 속성의 첫 오류를 수집합니다. `firstError`는 규칙 객체의 필드 순서에 따릅니다. 정수 형태의 필드 이름은 JavaScript 객체 순서에 따라 숫자 순으로 처리됩니다.
 
 누락된 필드는 `undefined`로 검사하고, 규칙에 없는 필드는 무시합니다. 규칙 객체에서 값이 `undefined`인 필드는 규칙에 없는 것으로 취급하므로 `adminCode: isAdmin ? [required()] : undefined`처럼 조건부로 작성할 수 있습니다. 규칙 객체의 키는 문자 그대로의 속성 이름이며 점이나 대괄호를 경로로 해석하지 않습니다. 중첩 객체는 `object`, 리스트는 `each`와 검증기를 조합해 검사합니다. 검증기는 입력을 변경하지 않습니다. 사용자 정의 규칙도 입력을 변경하지 않도록 작성하세요.
