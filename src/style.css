@@ -13,3 +13,8 @@ input, button { font: inherit; padding: 10px 12px; border-radius: 6px; border: 1
 input:focus-visible, button:focus-visible { outline: 3px solid #82b0ff; outline-offset: 2px; }
 button { background: #254dba; color: white; cursor: pointer; }
 pre { overflow: auto; font-size: 13px; }
+.check { display: flex; align-items: center; gap: 8px; }
+.check input { padding: 0; }
+.error { color: #b3261e; font-size: 14px; min-height: 1.4em; }
+.error:empty { display: none; }
+input[aria-invalid="true"] { border-color: #b3261e; }
