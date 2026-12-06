@@ -1,4 +1,5 @@
 const inspectIssues = Symbol('inspectIssues')
+const inspectIssuesAsync = Symbol('inspectIssuesAsync')
 const defaultMessage = Symbol('defaultMessage')
 
 export type ValidationPath = readonly (string | number)[]
@@ -14,6 +15,11 @@ interface RuleIssue {
 
 export type ValidationData = Record<string, unknown>
 
+/** Passed to asynchronous rules. `signal` is aborted when the caller cancels `validateAsync`. */
+export interface AsyncRuleContext {
+  readonly signal?: AbortSignal
+}
+
 export interface Rule<Data extends object = ValidationData> {
   readonly code: string
   readonly message: string
@@ -22,6 +28,11 @@ export interface Rule<Data extends object = ValidationData> {
   readonly params?: Readonly<Record<string, string | number>>
   readonly [defaultMessage]?: true
   readonly test: (value: unknown, data: Readonly<Partial<Data>>) => boolean
+  /** Used instead of `test` by `validateAsync`. Rules that have one may be unusable with `validate`. */
+  readonly testAsync?: (value: unknown, data: Readonly<Partial<Data>>, context: AsyncRuleContext) => Promise<boolean>
+  readonly [inspectIssuesAsync]?: (
+    value: unknown, data: Readonly<Partial<Data>>, context: AsyncRuleContext,
+  ) => Promise<readonly RuleIssue[]>
   readonly [inspectIssues]?: (value: unknown, data: Readonly<Partial<Data>>) => readonly RuleIssue[]
 }
 
@@ -561,6 +572,8 @@ function notRule<Data extends object = ValidationData>(
   return {
     code: 'not', message,
     test: (value, data) => runRules([{ ...inner, required: true }], value, data).length > 0,
+    testAsync: async (value, data, context) =>
+      (await runRulesAsync([{ ...inner, required: true }], value, data, context)).length > 0,
   }
 }
 
@@ -666,15 +679,48 @@ export function custom<Data extends object = ValidationData>(
   return { code, message, test }
 }
 
+/**
+ * A rule whose check needs I/O, e.g. a duplicate lookup. It only works with `validateAsync`;
+ * `validate` throws a TypeError when it reaches one. Pass `context.signal` to `fetch` so
+ * a cancelled validation also cancels the request.
+ */
+export function asyncCustom<Data extends object = ValidationData>(
+  test: (value: unknown, data: Readonly<Partial<Data>>, context: AsyncRuleContext) => Promise<boolean>,
+  message: string,
+  code = 'asyncCustom',
+): Rule<Data> {
+  return {
+    code, message,
+    test: () => { throw new TypeError(asyncRuleError) },
+    testAsync: test,
+  }
+}
+
+const asyncRuleError = '비동기 규칙은 validate가 아니라 validateAsync로 검증해주세요.'
+
 export interface ValidateOptions<Data extends object = ValidationData> {
   /** Validate only these fields. Fields without rules are treated as valid. */
   fields?: readonly (keyof Data & string)[]
+}
+
+export interface ValidateAsyncOptions<Data extends object = ValidationData> extends ValidateOptions<Data> {
+  /** Rejects with `signal.reason` once aborted and stops running further rules. */
+  signal?: AbortSignal
 }
 
 export interface Validator<Data extends object = ValidationData> {
   validate(data: Partial<Data>, options?: ValidateOptions<Data>): ValidationResult
   /** Validate a single field, e.g. on blur or input. Equivalent to `validate(data, { fields: [field] })`. */
   validateField(data: Partial<Data>, field: keyof Data & string): ValidationResult
+  /**
+   * Like `validate`, but also runs asynchronous rules. Fields run concurrently; the rules of
+   * one field run in order and stop at the first failure, so a failing synchronous rule
+   * never triggers a later request.
+   */
+  validateAsync(data: Partial<Data>, options?: ValidateAsyncOptions<Data>): Promise<ValidationResult>
+  validateFieldAsync(
+    data: Partial<Data>, field: keyof Data & string, options?: Pick<ValidateAsyncOptions<Data>, 'signal'>,
+  ): Promise<ValidationResult>
 }
 
 /** Convert a path into the exact input name expected by the HTML integration. */
@@ -698,11 +744,34 @@ function runRules<Data extends object>(
     }
     const passed = rule.test(value, data)
     if (typeof passed !== 'boolean') {
-      throw new TypeError('검증 규칙은 boolean을 반환해야 합니다. 비동기 규칙은 지원하지 않습니다.')
+      throw new TypeError('검증 규칙은 boolean을 반환해야 합니다. 비동기 규칙은 asyncCustom과 validateAsync를 사용하세요.')
     }
-    if (!passed) {
-      return [{ code: rule.code, message: rule.message, path: [], replaceable: rule[defaultMessage] === true, params: rule.params }]
+    if (!passed) return [issueOf(rule)]
+  }
+  return []
+}
+
+function issueOf(rule: Rule<any>): RuleIssue {
+  return { code: rule.code, message: rule.message, path: [], replaceable: rule[defaultMessage] === true, params: rule.params }
+}
+
+async function runRulesAsync<Data extends object>(
+  rules: readonly Rule<Data>[], value: unknown, data: Readonly<Partial<Data>>, context: AsyncRuleContext,
+): Promise<readonly RuleIssue[]> {
+  for (const rule of rules) {
+    context.signal?.throwIfAborted()
+    if (isEmpty(value) && !rule.required) continue
+    const inspect = rule[inspectIssuesAsync] ?? rule[inspectIssues]
+    if (inspect) {
+      const issues = await inspect(value, data, context)
+      context.signal?.throwIfAborted()
+      if (issues.length) return issues
+      continue
     }
+    const passed = await (rule.testAsync ? rule.testAsync(value, data, context) : rule.test(value, data))
+    context.signal?.throwIfAborted()
+    if (typeof passed !== 'boolean') throw new TypeError('검증 규칙은 boolean을 반환해야 합니다.')
+    if (!passed) return [issueOf(rule)]
   }
   return []
 }
@@ -714,17 +783,21 @@ export function when<Data extends object = ValidationData>(
 ): Rule<Data> {
   if (rules.length === 0) throw new RangeError('when에는 하나 이상의 검증 룰이 필요합니다.')
   const inner = rules.map(rule => ({ ...rule }))
-  const inspect = (value: unknown, data: Readonly<Partial<Data>>): readonly RuleIssue[] => {
+  const isActive = (data: Readonly<Partial<Data>>) => {
     const active = predicate(data)
     if (typeof active !== 'boolean') throw new TypeError('when 조건은 boolean을 반환해야 합니다.')
-    return active ? runRules(inner, value, data) : []
+    return active
   }
+  const inspect = (value: unknown, data: Readonly<Partial<Data>>): readonly RuleIssue[] =>
+    isActive(data) ? runRules(inner, value, data) : []
   return {
     code: 'when', message: '',
     // Always run so inner rules (e.g. required) see empty values; runRules skips the rest itself.
     required: true,
     test: (value, data) => inspect(value, data).length === 0,
     [inspectIssues]: inspect,
+    [inspectIssuesAsync]: async (value, data, context) =>
+      isActive(data) ? runRulesAsync(inner, value, data, context) : [],
   }
 }
 
@@ -738,6 +811,12 @@ function anyOfRule<Data extends object = ValidationData>(
     code: 'anyOf', message,
     required: alternatives.every(rule => rule.required === true),
     test: (value, data) => alternatives.some(rule => runRules([rule], value, data).length === 0),
+    testAsync: async (value, data, context) => {
+      for (const rule of alternatives) {
+        if ((await runRulesAsync([rule], value, data, context)).length === 0) return true
+      }
+      return false
+    },
   }
 }
 
@@ -748,9 +827,21 @@ function inspectObject<Data extends object>(
     return [{ code: 'object', message, path: [], replaceable }]
   }
   // Inner errors already went through the inner validator's own messages.
-  const result = validator.validate(value as Partial<Data>)
+  return innerIssues(validator.validate(value as Partial<Data>))
+}
+
+function innerIssues(result: ValidationResult): RuleIssue[] {
   return Object.values(result.errors).flatMap(errors =>
     errors.map(({ code, message, path }) => ({ code, message, path })))
+}
+
+async function inspectObjectAsync<Data extends object>(
+  validator: Validator<Data>, value: unknown, message: string, replaceable: boolean, context: AsyncRuleContext,
+): Promise<RuleIssue[]> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return [{ code: 'object', message, path: [], replaceable }]
+  }
+  return innerIssues(await validator.validateAsync(value as Partial<Data>, { signal: context.signal }))
 }
 
 export function object<Data extends object = ValidationData>(
@@ -763,6 +854,8 @@ export function object<Data extends object = ValidationData>(
     code: 'object', message,
     test: value => inspect(value).length === 0,
     [inspectIssues]: inspect,
+    [inspectIssuesAsync]: (value, _data, context) =>
+      inspectObjectAsync(validator, value, message, customMessage === undefined, context),
   }
 }
 
@@ -791,10 +884,25 @@ export function each<Data extends object = ValidationData>(
     }
     return issues
   }
+  const inspectAsync = async (
+    value: unknown, data: Readonly<Partial<ValidationData>>, context: AsyncRuleContext,
+  ): Promise<RuleIssue[]> => {
+    if (!Array.isArray(value)) return [{ code: 'each', message, path: [], replaceable: customMessage === undefined }]
+    // Items are independent, so their (possibly remote) checks run concurrently.
+    const perItem = await Promise.all(Array.from({ length: value.length }, async (_, index) => {
+      const entry: unknown = Object.hasOwn(value, index) ? value[index] : undefined
+      const found = rules
+        ? await runRulesAsync(rules, entry, data, context)
+        : await inspectObjectAsync(validator!, entry, '객체를 입력해주세요.', true, context)
+      return found.map(issue => ({ ...issue, path: [index, ...issue.path] }))
+    }))
+    return perItem.flat()
+  }
   return {
     code: 'each', message,
     test: (value, data) => inspect(value, data).length === 0,
     [inspectIssues]: inspect,
+    [inspectIssuesAsync]: inspectAsync,
   }
 }
 
@@ -830,18 +938,22 @@ export function createValidator<Data extends object = ValidationData>(
       field, (entries as readonly Rule<Data>[]).map(rule => ({ ...rule })),
     ] as const)
 
-  const validate = (data: Partial<Data>, options: ValidateOptions<Data> = {}): ValidationResult => {
+  const assertObject = (data: unknown, method: string) => {
     if (data === null || typeof data !== 'object' || Array.isArray(data)) {
-      throw new TypeError('validate에는 객체를 전달해주세요.')
+      throw new TypeError(`${method}에는 객체를 전달해주세요.`)
     }
+  }
+  const selected = (options: ValidateOptions<Data>) => {
     const only = options.fields ? new Set<string>(options.fields) : null
+    return only ? fields.filter(([field]) => only.has(field)) : fields
+  }
+  const read = (data: Partial<Data>, field: string): unknown =>
+    Object.hasOwn(data, field) ? (data as Record<string, unknown>)[field] : undefined
+
+  const build = (results: readonly (readonly [string, readonly RuleIssue[]])[]): ValidationResult => {
     const errors: Record<string, FieldError[]> = {}
     let firstError: FirstError | null = null
-
-    for (const [field, entries] of fields) {
-      if (only && !only.has(field)) continue
-      const value = Object.hasOwn(data, field) ? (data as Record<string, unknown>)[field] : undefined
-      const issues = runRules(entries, value, data)
+    for (const [field, issues] of results) {
       if (!issues.length) continue
       const fieldErrors = issues.map(issue => {
         const path = [field, ...issue.path]
@@ -854,15 +966,34 @@ export function createValidator<Data extends object = ValidationData>(
       })
       firstError ??= { field, ...fieldErrors[0] }
     }
-
     return firstError
       ? { valid: false, errors, firstError }
       : { valid: true, errors, firstError: null }
   }
 
+  const validate = (data: Partial<Data>, options: ValidateOptions<Data> = {}): ValidationResult => {
+    assertObject(data, 'validate')
+    return build(selected(options).map(([field, entries]) =>
+      [field, runRules(entries, read(data, field), data)] as const))
+  }
+
+  const validateAsync = async (
+    data: Partial<Data>, options: ValidateAsyncOptions<Data> = {},
+  ): Promise<ValidationResult> => {
+    assertObject(data, 'validateAsync')
+    const context: AsyncRuleContext = { signal: options.signal }
+    context.signal?.throwIfAborted()
+    const results = await Promise.all(selected(options).map(async ([field, entries]) =>
+      [field, await runRulesAsync(entries, read(data, field), data, context)] as const))
+    context.signal?.throwIfAborted()
+    return build(results)
+  }
+
   return {
     validate,
     validateField: (data, field) => validate(data, { fields: [field] }),
+    validateAsync,
+    validateFieldAsync: (data, field, options = {}) => validateAsync(data, { ...options, fields: [field] }),
   }
 }
 

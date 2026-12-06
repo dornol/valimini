@@ -67,7 +67,7 @@ const contracts = [
 ]
 
 test('every public export is covered by the contract table', () => {
-  const covered = [...contracts.map(([name]) => name), 'createValidator', 'custom', 'pathToName', 'when']
+  const covered = [...contracts.map(([name]) => name), 'createValidator', 'custom', 'pathToName', 'when', 'asyncCustom']
   assert.deepEqual(Object.keys(v).sort(), covered.sort())
 })
 

@@ -1,5 +1,6 @@
 // Compile-only checks of the published type declarations.
 import {
+  asyncCustom,
   length, between, not, datetime, koreanResidentRegistrationNumber, koreanVehiclePlate,
   when,
   createValidator, required, email, object, each, custom, matchesField, requiredIf, anyOf,
@@ -57,3 +58,12 @@ createValidator<User>({
 })
 // @ts-expect-error checksum must be a boolean
 koreanResidentRegistrationNumber({ checksum: 'yes' })
+
+const asyncUser = createValidator<User>({
+  name: [asyncCustom<User>(async (value, data, { signal }) => { void value; void data; void signal; return true }, 'm')],
+})
+const pending: Promise<ValidationResult> = asyncUser.validateAsync({ name: 'a' }, { fields: ['name'], signal: new AbortController().signal })
+void pending
+void asyncUser.validateFieldAsync({ name: 'a' }, 'name', { signal: undefined })
+// @ts-expect-error validateFieldAsync only accepts known field names
+asyncUser.validateFieldAsync({ name: 'a' }, 'nope')

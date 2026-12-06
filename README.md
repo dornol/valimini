@@ -201,6 +201,31 @@ const validator = createValidator({
 createValidator({ name: [minLength(3)] }, { messages: { minLength: '{limit}자 이상 입력해주세요.' } });
 ```
 
+## 비동기 검증
+
+서버 조회가 필요한 검사(중복 확인 등)는 `asyncCustom(test, message, code?)`로 만들고 `validateAsync`로 검증합니다. 동기 `validate`는 그대로이며, 비동기 규칙을 만나면 `TypeError`를 발생시킵니다.
+
+```js
+const validator = createValidator({
+  email: [
+    required(), email(),
+    asyncCustom(async (value, data, { signal }) => {
+      const response = await fetch(`/api/emails/${encodeURIComponent(value)}`, { signal });
+      return response.status === 404; // true면 통과
+    }, '이미 사용 중인 이메일입니다.', 'emailTaken'),
+  ],
+});
+
+const result = await validator.validateAsync(values);
+const field = await validator.validateFieldAsync(values, 'email', { signal });
+```
+
+- 필드는 동시에 실행하고, 한 필드의 규칙은 선언 순서대로 실행해 첫 실패에서 멈춥니다. 위 예제에서 형식이 틀린 이메일은 서버를 호출하지 않습니다.
+- 빈 값은 다른 규칙처럼 건너뜁니다. 필수는 `required()`로 지정하세요.
+- `when`, `each`, `object`, `anyOf`, `not` 안에서도 사용할 수 있습니다. `each`의 항목은 동시에 검사합니다.
+- `signal`(`AbortSignal`)을 넘기면 규칙에 `context.signal`로 전달하고, 중단하면 `signal.reason`으로 reject합니다. 입력이 빠르게 바뀌는 blur 검증에서는 이전 요청을 `abort()`하고 새로 호출해 늦게 도착한 응답이 결과를 덮어쓰지 않게 하세요.
+- 규칙이 던진 예외와 boolean이 아닌 반환값은 reject로 전달됩니다. `asyncCustom`의 메시지는 `messages` 옵션으로 바꾸지 않습니다.
+
 ## 필드 단위 검증
 
 `validate(data, { fields })`와 `validateField(data, field)`는 지정한 필드만 검사합니다. 입력 중이거나 blur 시점에 해당 필드의 오류만 갱신할 때 사용합니다. 다른 필드의 값은 `matchesField`, `requiredIf`, `when` 조건에 그대로 전달됩니다. 규칙이 없는 필드는 유효로 처리합니다.
@@ -214,7 +239,7 @@ const partial = validator.validate(formValues, { fields: ['email', 'password'] }
 
 누락된 필드는 `undefined`로 검사하고, 규칙에 없는 필드는 무시합니다. 규칙 객체에서 값이 `undefined`인 필드는 규칙에 없는 것으로 취급하므로 `adminCode: isAdmin ? [required()] : undefined`처럼 조건부로 작성할 수 있습니다. 규칙 객체의 키는 문자 그대로의 속성 이름이며 점이나 대괄호를 경로로 해석하지 않습니다. 중첩 객체는 `object`, 리스트는 `each`와 검증기를 조합해 검사합니다. 검증기는 입력을 변경하지 않습니다. 사용자 정의 규칙도 입력을 변경하지 않도록 작성하세요.
 
-비객체 입력과 boolean을 반환하지 않는 규칙은 `TypeError`를 발생시킵니다. 사용자 정의 규칙이 던진 예외도 호출자에게 전달됩니다. 비동기 검증은 아직 지원하지 않습니다.
+비객체 입력과 boolean을 반환하지 않는 규칙은 `TypeError`를 발생시킵니다. 사용자 정의 규칙이 던진 예외도 호출자에게 전달됩니다. 비동기 규칙은 `validate`에서 `TypeError`를 발생시키므로 아래 `validateAsync`를 사용하세요.
 
 ## 저장소 설정
 
